@@ -59,7 +59,10 @@ input[type=range]{width:100%;height:32px;accent-color:var(--acc);margin:0}
 .chk{display:flex;align-items:center;gap:8px;min-height:36px;color:var(--mut);font-size:13px}
 .chk input{width:20px;height:20px;accent-color:var(--acc)}
 #btnSrc.on{background:var(--accd);border-color:var(--acc);color:var(--acc)}
-#btnSrc{width:100%;min-height:36px}
+#btnSrc,#btnMode{min-height:36px;font-size:13px;padding:0 6px}
+.cloneRow{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.ver{margin:6px 2px 0;font-size:11px;color:var(--mut);opacity:.75}
+.panel.collapsed .ver{display:none}
 .fold{float:right;min-height:28px;font-size:12px;padding:0 8px;background:none;border:none;color:var(--mut)}
 .panel.collapsed .ctls,.panel.collapsed .hint{display:none}
 #sheet{position:fixed;inset:0;background:#000b;display:flex;align-items:flex-end;justify-content:center;z-index:10}
@@ -135,10 +138,14 @@ input[type=range]{width:100%;height:32px;accent-color:var(--acc);margin:0}
     </div>
    </div>
    <div class="grp" id="grpClone" hidden>
-    <button id="btnSrc" type="button">Quelle setzen</button>
+    <div class="cloneRow">
+     <button id="btnSrc" type="button">Quelle setzen</button>
+     <button id="btnMode" type="button" aria-label="Stempel-Modus wechseln">Quelle wandert mit</button>
+    </div>
    </div>
    <label class="chk" id="rowOff"><input type="checkbox" id="chkOff"> Fingerversatz (Pinsel sitzt über dem Finger)</label>
   </div>
+  <p class="ver" id="ver">Version 2 · Stempel mit zwei Modi</p>
  </section>
 </div>
 
@@ -171,11 +178,12 @@ const MAXDIM=3200, TILE=128, FINGER_OFF=90;
 const HINTS={
   dodge:'Über Stellen streichen, die heller werden sollen. Mehrfach drüberfahren verstärkt den Effekt.',
   burn:'Über Stellen streichen, die dunkler werden sollen, z. B. den Hintergrund. Mehrfach drüberfahren verstärkt.',
-  clone:'Erst „Quelle setzen“, Stelle antippen, dann dorthin malen. Am Rechner: Alt+Klick setzt die Quelle.',
   restore:'Malt den Originalzustand zurück, um Retusche an einzelnen Stellen zu entschärfen.',
   hand:'Ein Finger verschiebt das Bild. In allen Werkzeugen zoomst und verschiebst du mit zwei Fingern.'
 };
-const S={tool:'burn',size:80,hard:30,range:'all',strength:{dodge:25,burn:25,clone:100,restore:100},
+const HINT_FOLLOW='Quelle setzen, dann malen. Die Quelle wandert mit, auch nach dem Absetzen.';
+const HINT_FIXED='Quelle setzen, dann malen. Jeder Strich startet wieder an der Quelle.';
+const S={tool:'burn',cloneMode:'follow',size:80,hard:30,range:'all',strength:{dodge:25,burn:25,clone:100,restore:100},
   offsetOn:false,srcPt:null,offset:null,settingSrc:false};
 const V={s:1,tx:0,ty:0,fitted:true,fitS:1};
 let W=0,H=0,img=null,orig=null,fileBase='foto';
@@ -374,7 +382,7 @@ function startStroke(e){
   const p=imgPoint(e.clientX,e.clientY,e.pointerType);
   mode='paint';stroke={tiles:new Map()};dirty=null;
   D=Math.max(1,S.size/V.s);spacing=Math.max(1,D*0.2);
-  if(S.tool==='clone'&&!S.offset) S.offset={x:Math.round(S.srcPt.x-p.x),y:Math.round(S.srcPt.y-p.y)};
+  if(S.tool==='clone'&&(S.cloneMode==='fixed'||!S.offset)) S.offset={x:Math.round(S.srcPt.x-p.x),y:Math.round(S.srcPt.y-p.y)};
   dab(p.x,p.y);lx=p.x;ly=p.y;spaceLeft=spacing;flush();
 }
 function endStroke(){commitStroke();mode=null;}
@@ -461,11 +469,12 @@ function updateRing(){
   }
   let mx=null,my=null;
   if(img&&S.tool==='clone'&&S.srcPt){
-    if(S.offset&&show){
+    const follow=S.offset&&(S.cloneMode==='follow'||painting);
+    if(follow&&show){
       const ix=(hover.x-V.tx)/V.s+S.offset.x,iy=(hover.y-yoff-V.ty)/V.s+S.offset.y;
       lastMark={x:ix,y:iy};
     }
-    const m=S.offset&&lastMark?lastMark:S.srcPt;
+    const m=follow&&lastMark?lastMark:S.srcPt;
     mx=V.tx+m.x*V.s;my=V.ty+m.y*V.s;
   }
   if(mx===null) mark.style.display='none';
@@ -476,7 +485,9 @@ function updateRing(){
 const toolBtns=[...document.querySelectorAll('.tool')];
 function refreshSrcBtn(){
   const b=$('btnSrc');b.classList.toggle('on',S.settingSrc);
-  b.textContent=S.settingSrc?'Tippe jetzt aufs Bild …':(S.srcPt?'Neue Quelle setzen':'Quelle setzen');
+  b.textContent=S.settingSrc?'Tippe aufs Bild …':(S.srcPt?'Neue Quelle':'Quelle setzen');
+  $('btnMode').textContent=S.cloneMode==='fixed'?'Quelle bleibt fest':'Quelle wandert mit';
+  if(S.tool==='clone') hint.textContent=S.cloneMode==='fixed'?HINT_FIXED:HINT_FOLLOW;
 }
 function setTool(t){
   S.tool=t;S.settingSrc=false;
@@ -485,7 +496,7 @@ function setTool(t){
   $('grpRange').hidden=!db;$('grpClone').hidden=t!=='clone';
   $('rowSize').hidden=$('rowHard').hidden=$('rowStr').hidden=$('rowOff').hidden=hand;
   if(!hand){$('lblStr').textContent=db?'Belichtung':'Deckkraft';$('sStr').value=S.strength[t];$('vStr').textContent=S.strength[t];}
-  hint.textContent=HINTS[t];stage.dataset.tool=t;$('panel').dataset.tool=t;refreshSrcBtn();updateRing();
+  hint.textContent=t==='clone'?(S.cloneMode==='fixed'?HINT_FIXED:HINT_FOLLOW):HINTS[t];stage.dataset.tool=t;$('panel').dataset.tool=t;refreshSrcBtn();updateRing();
 }
 toolBtns.forEach(b=>b.addEventListener('click',()=>setTool(b.dataset.tool)));
 $('sSize').addEventListener('input',e=>{S.size=+e.target.value;$('vSize').textContent=S.size;updateRing();});
@@ -496,6 +507,11 @@ $('seg').addEventListener('click',e=>{
   S.range=b.dataset.range;[...$('seg').children].forEach(x=>x.classList.toggle('on',x===b));
 });
 $('btnSrc').addEventListener('click',()=>{if(!img) return;S.settingSrc=!S.settingSrc;refreshSrcBtn();});
+$('btnMode').addEventListener('click',()=>{
+  S.cloneMode=S.cloneMode==='follow'?'fixed':'follow';S.offset=null;lastMark=null;
+  refreshSrcBtn();updateRing();
+  toast(S.cloneMode==='fixed'?'Quelle bleibt fest: jeder Strich startet an der Quelle.':'Quelle wandert mit.');
+});
 $('chkOff').addEventListener('change',e=>{S.offsetOn=e.target.checked;});
 $('fold').addEventListener('click',()=>{
   const p=$('panel');p.classList.toggle('collapsed');
