@@ -25,7 +25,8 @@ button.primary{background:var(--acc);color:#1b1305;border-color:var(--acc);font-
 #stage.space{cursor:grab}
 #stage[data-tool=dodge],#stage[data-tool=burn],#stage[data-tool=clone],#stage[data-tool=restore]{cursor:none}
 #view{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
-#cv{display:block;box-shadow:0 0 0 1px #000,0 8px 30px #0008}
+#view,#cv,#ring,#mark{touch-action:none}
+#cv{display:block;box-shadow:0 0 0 1px #000,0 8px 30px #0008;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
 #ring{position:absolute;left:0;top:0;border:1.5px solid #fff;border-radius:50%;box-shadow:0 0 0 1px #000a,inset 0 0 0 1px #000a;pointer-events:none;display:none}
 #mark{position:absolute;left:0;top:0;width:26px;height:26px;margin:-13px 0 0 -13px;border:2px solid var(--acc);border-radius:50%;pointer-events:none;display:none;box-shadow:0 0 0 1px #000a}
 #mark::before,#mark::after{content:"";position:absolute;background:var(--acc)}
@@ -145,7 +146,7 @@ input[type=range]{width:100%;height:32px;accent-color:var(--acc);margin:0}
    </div>
    <label class="chk" id="rowOff"><input type="checkbox" id="chkOff"> Fingerversatz (Pinsel sitzt über dem Finger)</label>
   </div>
-  <p class="ver" id="ver">Version 2 · Stempel mit zwei Modi</p>
+  <p class="ver" id="ver">Version 3 · Originalgröße, Touch-Korrektur</p>
  </section>
 </div>
 
@@ -157,7 +158,7 @@ input[type=range]{width:100%;height:32px;accent-color:var(--acc);margin:0}
     <button type="button" class="primary" id="saveJpg">Als JPG</button>
     <button type="button" id="savePng">Als PNG</button>
    </div>
-   <p style="margin-top:8px">JPG ist kleiner, PNG verlustfrei. Die Auflösung bleibt erhalten (maximal 3200 Pixel an der langen Seite).</p>
+   <p style="margin-top:8px">Die Größe in Pixeln bleibt wie beim Original. PNG ist verlustfrei, aber groß. JPG (Qualität 98 %) ist deutlich kleiner. Aufnahmedaten (EXIF) und eingebettete Farbprofile werden nicht mitgespeichert.</p>
   </div>
   <div id="shPrev" hidden>
    <p>Direktes Speichern ist hier nicht möglich. Halte das Bild gedrückt und wähle „Bild sichern“ bzw. „Zu Fotos hinzufügen“.</p>
@@ -174,7 +175,7 @@ input[type=range]{width:100%;height:32px;accent-color:var(--acc);margin:0}
 const $ = id => document.getElementById(id);
 const stage=$('stage'), view=$('view'), cv=$('cv'), ctx=cv.getContext('2d');
 const ring=$('ring'), mark=$('mark'), toastEl=$('toast'), hint=$('hint');
-const MAXDIM=3200, TILE=128, FINGER_OFF=90;
+const TILE=128, FINGER_OFF=90;
 const HINTS={
   dodge:'Über Stellen streichen, die heller werden sollen. Mehrfach drüberfahren verstärkt den Effekt.',
   burn:'Über Stellen streichen, die dunkler werden sollen, z. B. den Hintergrund. Mehrfach drüberfahren verstärkt.',
@@ -186,7 +187,7 @@ const HINT_FIXED='Quelle setzen, dann malen. Jeder Strich startet wieder an der 
 const S={tool:'burn',cloneMode:'follow',size:80,hard:30,range:'all',strength:{dodge:25,burn:25,clone:100,restore:100},
   offsetOn:false,srcPt:null,offset:null,settingSrc:false};
 const V={s:1,tx:0,ty:0,fitted:true,fitS:1};
-let W=0,H=0,img=null,orig=null,fileBase='foto';
+let W=0,H=0,img=null,orig=null,fileBase='foto',hasAlpha=false;
 let stroke=null,dirty=null,D=10,spacing=2,spaceLeft=0,lx=0,ly=0;
 let mode=null,hover=null,lastMark=null,spaceDown=false,comparing=false;
 const ptrs=new Map();
@@ -197,27 +198,42 @@ try{ if(window.claude&&window.claude.use) window.claude.use('downloads').then(d=
 
 const clamp=(v,a,b)=>v<a?a:v>b?b:v;
 let tt;
-function toast(m){toastEl.textContent=m;toastEl.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>toastEl.classList.remove('on'),2600);}
+function toast(m,ms){toastEl.textContent=m;toastEl.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>toastEl.classList.remove('on'),ms||2600);}
 
 /* ---------- Laden ---------- */
+function canvasFits(w,h){
+  try{
+    const c=document.createElement('canvas');c.width=w;c.height=h;
+    const x=c.getContext('2d');if(!x) return false;
+    x.fillStyle='#fff';x.fillRect(w-1,h-1,1,1);
+    const ok=x.getImageData(w-1,h-1,1,1).data[3]===255;
+    c.width=c.height=0;return ok;
+  }catch(e){return false;}
+}
 async function loadFile(file){
   if(!file) return;
   const url=URL.createObjectURL(file);
   const im=new Image();
   try{await new Promise((res,rej)=>{im.onload=res;im.onerror=rej;im.src=url;});}
   catch(e){URL.revokeObjectURL(url);toast('Das Bild konnte nicht geladen werden.');return;}
-  const k=Math.min(1,MAXDIM/Math.max(im.naturalWidth,im.naturalHeight));
-  const w=Math.max(1,Math.round(im.naturalWidth*k)),h=Math.max(1,Math.round(im.naturalHeight*k));
+  const ow=im.naturalWidth,oh=im.naturalHeight;let w=ow,h=oh;
+  if(!canvasFits(w,h)){
+    /* Nur wenn der Browser die volle Größe nicht verarbeiten kann, wird minimal verkleinert. */
+    let f=Math.min(0.99,Math.sqrt(16777216/(w*h))),ok=false;
+    for(let n=0;n<8&&!ok;n++){w=Math.floor(ow*f);h=Math.floor(oh*f);ok=canvasFits(w,h);f*=0.85;}
+    if(!ok){URL.revokeObjectURL(url);toast('Das Foto ist für diesen Browser zu groß.',5000);return;}
+  }
   cv.width=w;cv.height=h;cv.style.width=w+'px';cv.style.height=h+'px';
   ctx.drawImage(im,0,0,w,h);URL.revokeObjectURL(url);
   W=w;H=h;img=ctx.getImageData(0,0,w,h);
+  hasAlpha=false;{const d=img.data;for(let i=3;i<d.length;i+=4){if(d[i]!==255){hasAlpha=true;break;}}}
   orig=new ImageData(new Uint8ClampedArray(img.data),w,h);
   fileBase=((file.name||'foto').replace(/\.[^.]*$/,'').replace(/[^\p{L}\p{N}._ -]/gu,'').trim())||'foto';
   undoStack.length=0;redoStack.length=0;undoBytes=0;stroke=null;
   S.srcPt=null;S.offset=null;S.settingSrc=false;
   $('empty').hidden=true;view.hidden=false;$('zoomCtl').hidden=false;
   fit();refreshUI();setTool(S.tool);
-  if(k<1) toast('Foto auf '+w+'×'+h+' Pixel verkleinert.');
+  if(w!==ow||h!==oh) toast('Dieser Browser kann '+ow+'×'+oh+' Pixel nicht bearbeiten. Das Foto wurde auf '+w+'×'+h+' Pixel verkleinert.',6000);
 }
 
 /* ---------- Ansicht ---------- */
@@ -406,6 +422,9 @@ function doPinch(){
 }
 stage.addEventListener('pointerdown',e=>{
   if(!img||e.target.closest('#zoomCtl')) return;
+  /* Erster Finger/Maus: alte, nie beendete Zeiger verwerfen (sonst gilt die Eingabe fälschlich als Zwei-Finger-Geste). */
+  if(e.isPrimary&&ptrs.size){cancelStroke();ptrs.clear();mode=null;pinch=null;}
+  if(e.pointerType==='touch') e.preventDefault();
   try{stage.setPointerCapture(e.pointerId);}catch(_){}
   ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
   const r=stage.getBoundingClientRect();
@@ -449,6 +468,9 @@ function pointerEnd(e){
 }
 stage.addEventListener('pointerup',pointerEnd);
 stage.addEventListener('pointercancel',pointerEnd);
+stage.addEventListener('lostpointercapture',e=>{if(ptrs.has(e.pointerId)) pointerEnd({pointerId:e.pointerId,type:'pointerup'});});
+window.addEventListener('pointerup',pointerEnd);
+window.addEventListener('pointercancel',pointerEnd);
 stage.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'&&!ptrs.size){hover=null;updateRing();}});
 stage.addEventListener('wheel',e=>{
   if(!img) return;e.preventDefault();
@@ -554,11 +576,11 @@ $('shClose').addEventListener('click',closeSheet);
 sheet.addEventListener('click',e=>{if(e.target===sheet) closeSheet();});
 async function exportAs(kind){
   let c=cv;
-  if(kind==='jpg'){
+  if(kind==='jpg'&&hasAlpha){
     c=document.createElement('canvas');c.width=W;c.height=H;
     const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);x.drawImage(cv,0,0);
   }
-  const blob=await new Promise(r=>c.toBlob(r,kind==='jpg'?'image/jpeg':'image/png',0.95));
+  const blob=await new Promise(r=>c.toBlob(r,kind==='jpg'?'image/jpeg':'image/png',0.98));
   if(!blob){toast('Export fehlgeschlagen.');return;}
   const name=fileBase+'-retusche.'+kind;
   if(dl){
