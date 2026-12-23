@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>Foto-Retusche: Abwedeln, Nachbelichten, Stempel</title>
+<title>Foto-Retusche: Abwedeln, Nachbelichten, Stempel, Auswahl</title>
 <meta name="claude:search" content="Kleines Foto-Retusche-Werkzeug im Browser. Man lädt ein Foto, hellt Stellen mit dem Abwedler auf, dunkelt sie mit dem Nachbelichter ab, kopiert Bildteile mit dem Kopierstempel und speichert das Ergebnis. Dunkles Bedienfeld mit Reglern für Pinselgröße, Härte und Stärke; erinnert an Dodge and Burn und Clone Stamp aus Photoshop.">
 <style>
 :root{--bg:#111215;--panel:#1a1c21;--line:#2b2e36;--text:#eceef2;--mut:#9aa0ab;--acc:#f2b24c;--accd:#3a2e17}
@@ -41,13 +41,23 @@ button.primary{background:var(--acc);color:#1b1305;border-color:var(--acc);font-
 #toast{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:#000c;border:1px solid var(--line);padding:8px 14px;border-radius:20px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90%;text-align:center}
 #toast.on{opacity:1}
 .panel{background:var(--panel);border-top:1px solid var(--line);padding:8px 8px calc(8px + env(safe-area-inset-bottom))}
-.tools{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
-.tool{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:54px;font-size:11px;padding:4px 2px}
+.tools{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(58px,1fr);gap:4px;overflow-x:auto;scrollbar-width:none}
+.tools::-webkit-scrollbar{display:none}
+.tool{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:54px;font-size:10px;padding:4px 0}
 .tool svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .tool.on{background:var(--accd);border-color:var(--acc);color:var(--acc)}
 .hint{margin:8px 2px 4px;color:var(--mut);font-size:12.5px;min-height:2.8em}
 .ctls{display:flex;flex-direction:column;gap:2px;min-height:188px}
-#panel[data-tool=hand] .ctls{min-height:0}
+#panel[data-tool=hand] .ctls,#panel[data-tool=select] .ctls{min-height:0}
+.selRow{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:4px}
+.selRow.two{grid-template-columns:1fr 1fr;gap:6px}
+.selRow button{min-height:36px;font-size:12.5px;padding:0 2px}
+#flCv{position:absolute;left:0;top:0;transform-origin:50% 50%;pointer-events:none;touch-action:none}
+#selSvg{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+#selSvg path{fill:none;vector-effect:non-scaling-stroke}
+.ants{animation:ants .7s linear infinite}
+@keyframes ants{to{stroke-dashoffset:-12}}
+#stage[data-tool=select]{cursor:crosshair}
 .row{display:grid;grid-template-columns:84px 1fr 38px;align-items:center;gap:8px;min-height:36px}
 .row label{color:var(--mut);font-size:13px}
 .row output{text-align:right;font-variant-numeric:tabular-nums;font-size:13px}
@@ -74,7 +84,6 @@ input[type=range]{width:100%;height:32px;accent-color:var(--acc);margin:0}
 #sheet img{max-width:100%;max-height:50dvh;object-fit:contain;border-radius:8px;align-self:center;-webkit-touch-callout:default;user-select:auto}
 @media (min-width:900px){
  #app{display:grid;grid-template-columns:360px 1fr;grid-template-rows:auto 1fr}
- .tool{font-size:10px;padding:4px 0}
  .top{grid-column:1 / 3}
  .panel{grid-column:1;grid-row:2;border-top:none;border-right:1px solid var(--line);overflow:auto}
  #stage{grid-column:2;grid-row:2}
@@ -100,7 +109,15 @@ input[type=range]{width:100%;height:32px;accent-color:var(--acc);margin:0}
    <p>Abwedeln, Nachbelichten und Stempeln. Dein Foto bleibt auf deinem Gerät, es wird nichts hochgeladen.</p>
    <button id="btnOpen2" type="button" class="primary">Foto auswählen</button>
   </div>
-  <div id="view" hidden><canvas id="cv"></canvas></div>
+  <div id="view" hidden><canvas id="cv"></canvas><canvas id="flCv" hidden></canvas>
+   <svg id="selSvg" width="1" height="1" aria-hidden="true">
+    <path id="selA" stroke="#fff" stroke-width="1.5"/>
+    <path id="selB" class="ants" stroke="#000" stroke-width="1.5" stroke-dasharray="6 6"/>
+    <path id="selDots" stroke="#f2b24c" stroke-width="9" stroke-linecap="round"/>
+    <path id="flA" stroke="#fff" stroke-width="1.5"/>
+    <path id="flB" class="ants" stroke="#f2b24c" stroke-width="1.5" stroke-dasharray="6 6"/>
+   </svg>
+  </div>
   <div id="ring"></div>
   <div id="mark"></div>
   <div id="zoomCtl" hidden>
@@ -123,6 +140,8 @@ input[type=range]{width:100%;height:32px;accent-color:var(--acc);margin:0}
     <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 4v4.5h4.5"/></svg>Original</button>
    <button class="tool" data-tool="hand" type="button" aria-pressed="false">
     <svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg>Verschieben</button>
+   <button class="tool" data-tool="select" type="button" aria-pressed="false">
+    <svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" stroke-dasharray="3 3"/></svg>Auswahl</button>
   </div>
   <button class="fold" id="fold" type="button">Einstellungen ▾</button>
   <p class="hint" id="hint"></p>
@@ -144,9 +163,32 @@ input[type=range]{width:100%;height:32px;accent-color:var(--acc);margin:0}
      <button id="btnMode" type="button" aria-label="Stempel-Modus wechseln">Quelle wandert mit</button>
     </div>
    </div>
+   <div class="grp" id="grpSel" hidden>
+    <div id="selPick">
+     <div class="seg" id="segShape">
+      <button type="button" data-shape="rect" class="on">Rechteck</button>
+      <button type="button" data-shape="ellipse">Ellipse</button>
+      <button type="button" data-shape="lasso">Lasso</button>
+      <button type="button" data-shape="poly">Vieleck</button>
+     </div>
+     <div class="row" id="rowFeather"><label for="sFeather">Weiche Kante</label><input id="sFeather" type="range" min="0" max="150" value="0"><output id="vFeather">0</output></div>
+     <div class="selRow">
+      <button id="btnCopy" type="button" disabled>Kopieren</button>
+      <button id="btnPaste" type="button" disabled>Einfügen</button>
+      <button id="btnClose" type="button" disabled>Schließen</button>
+      <button id="btnSelClear" type="button" disabled>Aufheben</button>
+     </div>
+    </div>
+    <div id="selFloat" hidden>
+     <div class="row"><label for="fOp">Deckkraft</label><input id="fOp" type="range" min="1" max="100" value="100"><output id="vOp">100</output></div>
+     <div class="row"><label for="fScale">Größe %</label><input id="fScale" type="range" min="10" max="300" value="100"><output id="vScale">100</output></div>
+     <div class="row"><label for="fRot">Drehen °</label><input id="fRot" type="range" min="-180" max="180" value="0"><output id="vRot">0</output></div>
+     <div class="selRow two"><button id="btnApply" class="primary" type="button">Übernehmen</button><button id="btnFlCancel" type="button">Abbrechen</button></div>
+    </div>
+   </div>
    <label class="chk" id="rowOff"><input type="checkbox" id="chkOff"> Fingerversatz (Pinsel sitzt über dem Finger)</label>
   </div>
-  <p class="ver" id="ver">Version 4 · Speichern auf dem iPad</p>
+  <p class="ver" id="ver">Version 5 · Auswahl, Kopieren, Einfügen</p>
  </section>
 </div>
 
@@ -233,6 +275,7 @@ async function loadFile(file){
   orig=new ImageData(new Uint8ClampedArray(img.data),w,h);
   fileBase=((file.name||'foto').replace(/\.[^.]*$/,'').replace(/[^\p{L}\p{N}._ -]/gu,'').trim())||'foto';
   undoStack.length=0;redoStack.length=0;undoBytes=0;stroke=null;
+  cancelFloat();clearSel();selSvg.setAttribute('width',w);selSvg.setAttribute('height',h);
   S.srcPt=null;S.offset=null;S.settingSrc=false;
   $('empty').hidden=true;view.hidden=false;$('zoomCtl').hidden=false;
   fit();refreshUI();setTool(S.tool);
@@ -242,7 +285,7 @@ async function loadFile(file){
 /* ---------- Ansicht ---------- */
 function applyView(){
   view.style.transform='translate('+V.tx+'px,'+V.ty+'px) scale('+V.s+')';
-  cv.style.imageRendering=V.s>3?'pixelated':'auto';
+  cv.style.imageRendering=flCv.style.imageRendering=V.s>3?'pixelated':'auto';
   updateRing();
 }
 function fit(){
@@ -295,13 +338,14 @@ function cancelStroke(){
   stroke=null;dirty=null;
 }
 function undo(){
+  if(fl){cancelFloat();return;}
   if(!undoStack.length||mode==='paint') return;
   const e=undoStack.pop();undoBytes-=e.bytes;
   for(const t of e.tiles) writeRect(t.x,t.y,t.w,t.h,t.before);
   redoStack.push(e);refreshUI();
 }
 function redo(){
-  if(!redoStack.length||mode==='paint') return;
+  if(fl||!redoStack.length||mode==='paint') return;
   const e=redoStack.pop();
   for(const t of e.tiles) writeRect(t.x,t.y,t.w,t.h,t.after);
   undoStack.push(e);undoBytes+=e.bytes;refreshUI();
@@ -426,18 +470,19 @@ function doPinch(){
 stage.addEventListener('pointerdown',e=>{
   if(!img||e.target.closest('#zoomCtl')) return;
   /* Erster Finger/Maus: alte, nie beendete Zeiger verwerfen (sonst gilt die Eingabe fälschlich als Zwei-Finger-Geste). */
-  if(e.isPrimary&&ptrs.size){cancelStroke();ptrs.clear();mode=null;pinch=null;}
+  if(e.isPrimary&&ptrs.size){cancelStroke();cancelSelDraw();ptrs.clear();mode=null;pinch=null;}
   if(e.pointerType==='touch') e.preventDefault();
   try{stage.setPointerCapture(e.pointerId);}catch(_){}
   ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
   const r=stage.getBoundingClientRect();
   hover={x:e.clientX-r.left,y:e.clientY-r.top,type:e.pointerType};
-  if(ptrs.size===2){cancelStroke();mode='pinch';startPinch();updateRing();return;}
+  if(ptrs.size===2){cancelStroke();cancelSelDraw();mode='pinch';startPinch();updateRing();return;}
   if(ptrs.size>2) return;
   if(e.pointerType==='mouse'&&e.button===1||spaceDown||S.tool==='hand'){
     mode='pan';panStart={x:e.clientX,y:e.clientY};updateRing();return;
   }
   if(e.pointerType==='mouse'&&e.button!==0) return;
+  if(S.tool==='select'){selDown(e);return;}
   if(S.tool==='clone'&&(S.settingSrc||e.altKey)){setSource(imgPoint(e.clientX,e.clientY,e.pointerType));mode='none';return;}
   if(S.tool==='clone'&&!S.srcPt){toast('Erst „Quelle setzen“ und eine Stelle im Bild antippen.');mode='none';return;}
   startStroke(e);updateRing();
@@ -446,13 +491,18 @@ stage.addEventListener('pointermove',e=>{
   const r=stage.getBoundingClientRect();
   hover={x:e.clientX-r.left,y:e.clientY-r.top,type:e.pointerType};
   const p0=ptrs.get(e.pointerId);
-  if(!p0){updateRing();return;}
+  if(!p0){
+    if(S.tool==='select'&&SEL.shape==='poly'&&SEL.polyPts.length&&e.pointerType!=='touch'){SEL.hoverPt=selPt(e);renderSel();}
+    updateRing();return;
+  }
   if(mode==='pan'){
     V.tx+=e.clientX-p0.x;V.ty+=e.clientY-p0.y;V.fitted=false;
     ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});applyView();return;
   }
   ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(mode==='pinch'){doPinch();return;}
+  if(mode==='sel'){selMove(e);return;}
+  if(mode==='flmove'){flMove(e);return;}
   if(mode==='paint'){
     const evs=(e.getCoalescedEvents&&e.getCoalescedEvents())||[];
     for(const ce of (evs.length?evs:[e])){const p=imgPoint(ce.clientX,ce.clientY,e.pointerType);strokeTo(p.x,p.y);}
@@ -465,6 +515,7 @@ function pointerEnd(e){
   ptrs.delete(e.pointerId);
   if(mode==='paint'&&e.type==='pointercancel'){cancelStroke();mode=null;}
   else if(mode==='paint') endStroke();
+  else if(mode==='sel'){if(e.type==='pointercancel') cancelSelDraw(); else selUp();}
   if(ptrs.size===0){mode=null;pinch=null;}
   else if(mode==='pinch'){mode='none';pinch=null;}
   updateRing();
@@ -484,7 +535,7 @@ stage.addEventListener('contextmenu',e=>e.preventDefault());
 
 function updateRing(){
   const painting=mode==='paint';
-  const brushTool=img&&S.tool!=='hand'&&mode!=='pan'&&mode!=='pinch'&&!spaceDown;
+  const brushTool=img&&S.tool!=='hand'&&S.tool!=='select'&&mode!=='pan'&&mode!=='pinch'&&!spaceDown;
   const show=brushTool&&hover&&(hover.type!=='touch'||painting);
   ring.style.display=show?'block':'none';
   const yoff=hover&&hover.type==='touch'&&S.offsetOn?FINGER_OFF:0;
@@ -506,6 +557,257 @@ function updateRing(){
   else{mark.style.display='block';mark.style.transform='translate('+mx+'px,'+my+'px)';}
 }
 
+/* ---------- Auswahl, Kopieren, Einfügen ---------- */
+const flCv=$('flCv'),selSvg=$('selSvg'),selA=$('selA'),selB=$('selB'),selDots=$('selDots'),flA=$('flA'),flB=$('flB');
+const SEL={shape:'rect',geom:null,live:null,polyPts:[],hoverPt:null,tapStart:null,lassoPts:null,feather:0,last:null};
+let clip=null,fl=null;
+
+function selPt(e){const r=stage.getBoundingClientRect();return{x:(e.clientX-r.left-V.tx)/V.s,y:(e.clientY-r.top-V.ty)/V.s};}
+function normRect(L){return{type:L.type,x0:Math.min(L.x0,L.x1),y0:Math.min(L.y0,L.y1),x1:Math.max(L.x0,L.x1),y1:Math.max(L.y0,L.y1)};}
+function openPath(pts){return pts.length?'M'+pts.map(p=>p.x.toFixed(1)+' '+p.y.toFixed(1)).join('L'):'';}
+function pathOf(g){
+  if(!g) return '';
+  if(g.type==='rect') return 'M'+g.x0+' '+g.y0+'H'+g.x1+'V'+g.y1+'H'+g.x0+'Z';
+  if(g.type==='ellipse'){
+    const cx=(g.x0+g.x1)/2,cy=(g.y0+g.y1)/2,rx=(g.x1-g.x0)/2,ry=(g.y1-g.y0)/2;
+    return 'M'+(cx-rx)+' '+cy+'A'+rx+' '+ry+' 0 1 0 '+(cx+rx)+' '+cy+'A'+rx+' '+ry+' 0 1 0 '+(cx-rx)+' '+cy+'Z';
+  }
+  return openPath(g.pts)+'Z';
+}
+function geomBounds(g){
+  if(g.type!=='poly') return{x0:g.x0,y0:g.y0,x1:g.x1,y1:g.y1};
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  for(const p of g.pts){x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y);}
+  return{x0,y0,x1,y1};
+}
+function addGeomPath(c,g){
+  c.beginPath();
+  if(g.type==='rect') c.rect(g.x0,g.y0,g.x1-g.x0,g.y1-g.y0);
+  else if(g.type==='ellipse') c.ellipse((g.x0+g.x1)/2,(g.y0+g.y1)/2,(g.x1-g.x0)/2,(g.y1-g.y0)/2,0,0,Math.PI*2);
+  else{g.pts.forEach((p,i)=>i?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y));c.closePath();}
+}
+function renderSel(){
+  let d='',dots='';
+  const L=SEL.live;
+  if(L){d=L.type==='open'?openPath(L.pts):pathOf(normRect(L));}
+  else if(SEL.polyPts.length){
+    const pts=SEL.polyPts.slice();if(SEL.hoverPt) pts.push(SEL.hoverPt);
+    d=openPath(pts);
+    dots=SEL.polyPts.map(p=>'M'+p.x.toFixed(1)+' '+p.y.toFixed(1)+'h0.01').join('');
+  }else if(SEL.geom) d=pathOf(SEL.geom);
+  selA.setAttribute('d',d);selB.setAttribute('d',d);selDots.setAttribute('d',dots);
+}
+function clampPt(p){return{x:clamp(p.x,0,W),y:clamp(p.y,0,H)};}
+function clearSel(){SEL.geom=null;SEL.live=null;SEL.polyPts=[];SEL.hoverPt=null;SEL.tapStart=null;SEL.lassoPts=null;renderSel();updateSelUI();}
+function cancelSelDraw(){
+  if(SEL.live||SEL.tapStart||SEL.lassoPts){SEL.live=null;SEL.tapStart=null;SEL.lassoPts=null;renderSel();}
+}
+function closePoly(){
+  if(SEL.polyPts.length<3){toast('Für ein Vieleck braucht es mindestens 3 Ecken.');return;}
+  SEL.geom={type:'poly',pts:SEL.polyPts.map(clampPt)};SEL.polyPts=[];SEL.hoverPt=null;
+  renderSel();updateSelUI();
+}
+function selDown(e){
+  const p=selPt(e);
+  if(fl){mode='flmove';SEL.last=p;return;}
+  mode='sel';
+  if(SEL.shape==='poly'){SEL.tapStart={x:e.clientX,y:e.clientY,t:performance.now(),p,moved:false};return;}
+  if(SEL.shape==='lasso'){SEL.lassoPts=[p];SEL.live={type:'open',pts:SEL.lassoPts};}
+  else SEL.live={type:SEL.shape,x0:p.x,y0:p.y,x1:p.x,y1:p.y};
+  renderSel();
+}
+function selMove(e){
+  if(SEL.shape==='poly'){
+    const t=SEL.tapStart;if(t&&Math.hypot(e.clientX-t.x,e.clientY-t.y)>10) t.moved=true;
+    return;
+  }
+  if(!SEL.live) return;
+  const evs=(e.getCoalescedEvents&&e.getCoalescedEvents())||[];
+  for(const ce of (evs.length?evs:[e])){
+    const p=selPt(ce);
+    if(SEL.live.type==='open'){
+      const a=SEL.lassoPts,l=a[a.length-1];
+      if(Math.hypot(p.x-l.x,p.y-l.y)*V.s>=2) a.push(p);
+    }else{SEL.live.x1=p.x;SEL.live.y1=p.y;}
+  }
+  renderSel();
+}
+function selUp(){
+  if(SEL.shape==='poly'){
+    const t=SEL.tapStart;SEL.tapStart=null;
+    if(t&&!t.moved&&performance.now()-t.t<800) polyAdd(t.p);
+    return;
+  }
+  const L=SEL.live;SEL.live=null;SEL.lassoPts=null;
+  if(!L){renderSel();return;}
+  if(L.type==='open'){
+    if(L.pts.length>=3){
+      const g={type:'poly',pts:L.pts.map(clampPt)},b=geomBounds(g);
+      SEL.geom=(b.x1-b.x0>=3&&b.y1-b.y0>=3)?g:null;
+    }else SEL.geom=null;
+  }else{
+    const r=normRect(L);
+    r.x0=clamp(r.x0,0,W);r.x1=clamp(r.x1,0,W);r.y0=clamp(r.y0,0,H);r.y1=clamp(r.y1,0,H);
+    if(r.type==='rect'){r.x0=Math.round(r.x0);r.y0=Math.round(r.y0);r.x1=Math.round(r.x1);r.y1=Math.round(r.y1);}
+    SEL.geom=(r.x1-r.x0>=3&&r.y1-r.y0>=3)?r:null;
+  }
+  renderSel();updateSelUI();
+}
+function polyAdd(p){
+  const a=SEL.polyPts;
+  if(a.length>=3&&Math.hypot(p.x-a[0].x,p.y-a[0].y)*V.s<16){closePoly();return;}
+  a.push(p);renderSel();updateSelUI();
+}
+
+/* Weiche Kante: dreifacher Mittelwertfilter (Näherung einer Gauß-Unschärfe) */
+function boxH(src,dst,w,h,r){
+  const k=1/(2*r+1);
+  for(let y=0;y<h;y++){
+    const o=y*w;let s=0;
+    for(let i=-r;i<=r;i++) s+=src[o+Math.min(Math.max(i,0),w-1)];
+    for(let x=0;x<w;x++){dst[o+x]=s*k;s+=src[o+Math.min(x+r+1,w-1)]-src[o+Math.max(x-r,0)];}
+  }
+}
+function boxV(src,dst,w,h,r){
+  const k=1/(2*r+1);
+  for(let x=0;x<w;x++){
+    let s=0;
+    for(let i=-r;i<=r;i++) s+=src[Math.min(Math.max(i,0),h-1)*w+x];
+    for(let y=0;y<h;y++){dst[y*w+x]=s*k;s+=src[Math.min(y+r+1,h-1)*w+x]-src[Math.max(y-r,0)*w+x];}
+  }
+}
+function featherAlpha(a,w,h,f){
+  let r=Math.round(f/2);r=Math.min(r,Math.floor((Math.min(w,h)-1)/2));
+  if(r<1) return a;
+  const t=new Float32Array(a.length);
+  for(let k=0;k<3;k++){boxH(a,t,w,h,r);boxV(t,a,w,h,r);}
+  return a;
+}
+
+function copySel(){
+  const g=SEL.geom;
+  if(!g||!img){toast('Erst einen Bereich markieren.');return;}
+  const f=SEL.feather|0,pad=f>0?Math.ceil(f*1.5)+2:0,b=geomBounds(g);
+  const bx0=Math.max(0,Math.floor(b.x0)-pad),by0=Math.max(0,Math.floor(b.y0)-pad);
+  const bx1=Math.min(W,Math.ceil(b.x1)+pad),by1=Math.min(H,Math.ceil(b.y1)+pad);
+  const w=bx1-bx0,h=by1-by0;
+  if(w<1||h<1){toast('Die Auswahl liegt außerhalb des Bildes.');return;}
+  const mc=document.createElement('canvas');mc.width=w;mc.height=h;
+  const m=mc.getContext('2d');m.fillStyle='#fff';m.translate(-bx0,-by0);addGeomPath(m,g);m.fill();
+  const md=m.getImageData(0,0,w,h).data;
+  let a=new Float32Array(w*h);for(let i=0;i<a.length;i++) a[i]=md[i*4+3];
+  if(f>0) a=featherAlpha(a,w,h,f);
+  const out=new ImageData(w,h),o=out.data,d=img.data;
+  for(let y=0;y<h;y++){
+    let si=((by0+y)*W+bx0)*4,oi=y*w*4;
+    for(let x=0;x<w;x++,si+=4,oi+=4){
+      o[oi]=d[si];o[oi+1]=d[si+1];o[oi+2]=d[si+2];o[oi+3]=a[y*w+x]*d[si+3]/255;
+    }
+  }
+  const cc=document.createElement('canvas');cc.width=w;cc.height=h;cc.getContext('2d').putImageData(out,0,0);
+  clip={w,h,canvas:cc,ox:bx0,oy:by0};
+  toast('Kopiert: '+w+'×'+h+' Pixel.');updateSelUI();
+}
+function pasteClip(){
+  if(!img) return;
+  if(!clip){toast('Erst einen Bereich kopieren.');return;}
+  if(S.tool!=='select') setTool('select');
+  if(fl) commitFloat();
+  const r=stage.getBoundingClientRect();
+  const cx=clamp((r.width/2-V.tx)/V.s,0,W),cy=clamp((r.height/2-V.ty)/V.s,0,H);
+  fl={x:cx-clip.w/2,y:cy-clip.h/2,s:1,rot:0,op:1};
+  flCv.width=clip.w;flCv.height=clip.h;flCv.style.width=clip.w+'px';flCv.style.height=clip.h+'px';
+  const x=flCv.getContext('2d');x.clearRect(0,0,clip.w,clip.h);x.drawImage(clip.canvas,0,0);
+  flCv.hidden=false;
+  $('fOp').value=100;$('vOp').textContent=100;$('fScale').value=100;$('vScale').textContent=100;$('fRot').value=0;$('vRot').textContent=0;
+  applyFloat();updateSelUI();
+}
+function applyFloat(){
+  if(!fl) return;
+  flCv.style.transform='translate('+fl.x+'px,'+fl.y+'px) rotate('+fl.rot+'deg) scale('+fl.s+')';
+  flCv.style.opacity=fl.op;
+  const cx=fl.x+clip.w/2,cy=fl.y+clip.h/2,hw=clip.w*fl.s/2,hh=clip.h*fl.s/2,r=fl.rot*Math.PI/180,cs=Math.cos(r),sn=Math.sin(r);
+  const pts=[[-hw,-hh],[hw,-hh],[hw,hh],[-hw,hh]].map(q=>(cx+q[0]*cs-q[1]*sn).toFixed(1)+' '+(cy+q[0]*sn+q[1]*cs).toFixed(1));
+  const d='M'+pts.join('L')+'Z';flA.setAttribute('d',d);flB.setAttribute('d',d);
+}
+function flMove(e){
+  const p=selPt(e);fl.x+=p.x-SEL.last.x;fl.y+=p.y-SEL.last.y;SEL.last=p;applyFloat();
+}
+function cancelFloat(){
+  if(!fl) return;
+  fl=null;flCv.hidden=true;flA.setAttribute('d','');flB.setAttribute('d','');updateSelUI();
+}
+function commitFloat(){
+  if(!fl||!clip) return;
+  const w=clip.w,h=clip.h,s=fl.s,rot=fl.rot*Math.PI/180,op=fl.op;
+  let x0,y0,rw,rh,src;
+  if(s===1&&rot===0){
+    x0=Math.round(fl.x);y0=Math.round(fl.y);rw=w;rh=h;
+    src=clip.canvas.getContext('2d').getImageData(0,0,w,h);
+  }else{
+    const cx=fl.x+w/2,cy=fl.y+h/2,cs=Math.abs(Math.cos(rot)),sn=Math.abs(Math.sin(rot));
+    const ex=cs*w*s/2+sn*h*s/2,ey=sn*w*s/2+cs*h*s/2;
+    const ax0=Math.max(0,Math.floor(cx-ex)),ay0=Math.max(0,Math.floor(cy-ey));
+    const ax1=Math.min(W,Math.ceil(cx+ex)),ay1=Math.min(H,Math.ceil(cy+ey));
+    if(ax1<=ax0||ay1<=ay0){toast('Das Stück liegt außerhalb des Bildes.');return;}
+    x0=ax0;y0=ay0;rw=ax1-ax0;rh=ay1-ay0;
+    const tc=document.createElement('canvas');tc.width=rw;tc.height=rh;
+    const t=tc.getContext('2d');t.imageSmoothingEnabled=true;t.imageSmoothingQuality='high';
+    t.translate(cx-ax0,cy-ay0);t.rotate(rot);t.scale(s,s);t.drawImage(clip.canvas,-w/2,-h/2);
+    src=t.getImageData(0,0,rw,rh);
+  }
+  const ix0=Math.max(0,x0),iy0=Math.max(0,y0),ix1=Math.min(W,x0+rw),iy1=Math.min(H,y0+rh);
+  if(ix1<=ix0||iy1<=iy0){toast('Das Stück liegt außerhalb des Bildes.');return;}
+  stroke={tiles:new Map()};touchTiles(ix0,iy0,ix1,iy1);
+  const sd=src.data,dd=img.data;
+  for(let y=iy0;y<iy1;y++){
+    let si=((y-y0)*rw+(ix0-x0))*4,di=(y*W+ix0)*4;
+    for(let x=ix0;x<ix1;x++,si+=4,di+=4){
+      const a=sd[si+3]/255*op;if(a<=0) continue;
+      const dA=dd[di+3]/255;
+      if(a>=0.999&&dA>=0.999){dd[di]=sd[si];dd[di+1]=sd[si+1];dd[di+2]=sd[si+2];}
+      else{
+        const oa=a+dA*(1-a);
+        dd[di]=(sd[si]*a+dd[di]*dA*(1-a))/oa;dd[di+1]=(sd[si+1]*a+dd[di+1]*dA*(1-a))/oa;
+        dd[di+2]=(sd[si+2]*a+dd[di+2]*dA*(1-a))/oa;dd[di+3]=oa*255;
+      }
+    }
+  }
+  dirtyAdd(ix0,iy0,ix1,iy1);flush();commitStroke();
+  cancelFloat();toast('Eingefügt. Mit „Einfügen“ kannst du erneut einsetzen.',3000);
+}
+
+function selHint(){
+  if(fl) return 'Stück ziehen zum Verschieben. Mit den Reglern anpassen, dann „Übernehmen“.';
+  if(SEL.shape==='rect') return 'Rechteck aufziehen, dann „Kopieren“ und „Einfügen“. Antippen hebt die Auswahl auf.';
+  if(SEL.shape==='ellipse') return 'Ellipse aufziehen, dann „Kopieren“ und „Einfügen“. Antippen hebt die Auswahl auf.';
+  if(SEL.shape==='lasso') return 'Mit dem Finger um den Bereich herumfahren. Beim Loslassen schließt sich die Linie.';
+  return 'Ecken antippen. Zum Schließen den ersten Punkt antippen oder „Schließen“ wählen.';
+}
+function updateSelUI(){
+  $('selPick').hidden=!!fl;$('selFloat').hidden=!fl;
+  $('btnCopy').disabled=!SEL.geom;
+  $('btnPaste').disabled=!clip||!img;
+  $('btnClose').disabled=!(SEL.shape==='poly'&&SEL.polyPts.length>=3);
+  $('btnSelClear').disabled=!(SEL.geom||SEL.polyPts.length);
+  [...$('segShape').children].forEach(b=>b.classList.toggle('on',b.dataset.shape===SEL.shape));
+  if(S.tool==='select') hint.textContent=selHint();
+}
+$('segShape').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b) return;
+  SEL.shape=b.dataset.shape;SEL.polyPts=[];SEL.hoverPt=null;SEL.tapStart=null;renderSel();updateSelUI();
+});
+$('sFeather').addEventListener('input',e=>{SEL.feather=+e.target.value;$('vFeather').textContent=e.target.value;});
+$('btnCopy').addEventListener('click',copySel);
+$('btnPaste').addEventListener('click',pasteClip);
+$('btnClose').addEventListener('click',closePoly);
+$('btnSelClear').addEventListener('click',clearSel);
+$('btnApply').addEventListener('click',commitFloat);
+$('btnFlCancel').addEventListener('click',cancelFloat);
+$('fOp').addEventListener('input',e=>{if(fl){fl.op=e.target.value/100;$('vOp').textContent=e.target.value;applyFloat();}});
+$('fScale').addEventListener('input',e=>{if(fl){fl.s=e.target.value/100;$('vScale').textContent=e.target.value;applyFloat();}});
+$('fRot').addEventListener('input',e=>{if(fl){fl.rot=+e.target.value;$('vRot').textContent=e.target.value;applyFloat();}});
+
 /* ---------- Bedienfeld ---------- */
 const toolBtns=[...document.querySelectorAll('.tool')];
 function refreshSrcBtn(){
@@ -517,11 +819,13 @@ function refreshSrcBtn(){
 function setTool(t){
   S.tool=t;S.settingSrc=false;
   toolBtns.forEach(b=>{const on=b.dataset.tool===t;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);});
-  const db=t==='dodge'||t==='burn',hand=t==='hand';
-  $('grpRange').hidden=!db;$('grpClone').hidden=t!=='clone';
-  $('rowSize').hidden=$('rowHard').hidden=$('rowStr').hidden=$('rowOff').hidden=hand;
-  if(!hand){$('lblStr').textContent=db?'Belichtung':'Deckkraft';$('sStr').value=S.strength[t];$('vStr').textContent=S.strength[t];}
-  hint.textContent=t==='clone'?(S.cloneMode==='fixed'?HINT_FIXED:HINT_FOLLOW):HINTS[t];stage.dataset.tool=t;$('panel').dataset.tool=t;refreshSrcBtn();updateRing();
+  if(fl&&t!=='select') commitFloat();
+  const db=t==='dodge'||t==='burn',hand=t==='hand',sel=t==='select';
+  $('grpRange').hidden=!db;$('grpClone').hidden=t!=='clone';$('grpSel').hidden=!sel;
+  selSvg.style.display=sel?'':'none';
+  $('rowSize').hidden=$('rowHard').hidden=$('rowStr').hidden=$('rowOff').hidden=hand||sel;
+  if(!hand&&!sel){$('lblStr').textContent=db?'Belichtung':'Deckkraft';$('sStr').value=S.strength[t];$('vStr').textContent=S.strength[t];}
+  hint.textContent=t==='select'?selHint():t==='clone'?(S.cloneMode==='fixed'?HINT_FIXED:HINT_FOLLOW):HINTS[t];stage.dataset.tool=t;$('panel').dataset.tool=t;refreshSrcBtn();updateSelUI();updateRing();
 }
 toolBtns.forEach(b=>b.addEventListener('click',()=>setTool(b.dataset.tool)));
 $('sSize').addEventListener('input',e=>{S.size=+e.target.value;$('vSize').textContent=S.size;updateRing();});
@@ -575,7 +879,7 @@ function closeSheet(){
   sheet.hidden=true;showPart('shChoose');
   outBlob=null;outFile=null;$('prevImg').hidden=true;$('prevImg').removeAttribute('src');
 }
-$('btnSave').addEventListener('click',()=>{if(img){showPart('shChoose');sheet.hidden=false;}});
+$('btnSave').addEventListener('click',()=>{if(img){if(fl) commitFloat();showPart('shChoose');sheet.hidden=false;}});
 $('shClose').addEventListener('click',closeSheet);
 sheet.addEventListener('click',e=>{if(e.target===sheet) closeSheet();});
 async function exportAs(kind){
@@ -621,6 +925,12 @@ window.addEventListener('keydown',e=>{
   const mod=e.ctrlKey||e.metaKey;
   if(mod&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo();return;}
   if(mod&&e.key.toLowerCase()==='y'){e.preventDefault();redo();return;}
+  if(S.tool==='select'&&e.target.tagName!=='INPUT'){
+    if(mod&&e.key.toLowerCase()==='c'){e.preventDefault();copySel();return;}
+    if(mod&&e.key.toLowerCase()==='v'){e.preventDefault();pasteClip();return;}
+    if(e.key==='Enter'){e.preventDefault();fl?commitFloat():closePoly();return;}
+    if(e.key==='Escape'){e.preventDefault();fl?cancelFloat():clearSel();return;}
+  }
   if(e.target.tagName==='INPUT') return;
   if(e.key===' '){e.preventDefault();spaceDown=true;stage.classList.add('space');updateRing();}
   else if(e.key==='['||e.key===']'){
@@ -632,7 +942,7 @@ window.addEventListener('keyup',e=>{if(e.key===' '){spaceDown=false;stage.classL
 setTool('burn');refreshUI();
 
 /* Testzugriff (nur für Selbsttests) */
-window.__retusche={S,V,get img(){return img;},get orig(){return orig;},loadFile,undo,redo,undoCount:()=>undoStack.length};
+window.__retusche={SEL,copySel,pasteClip,commitFloat,get clip(){return clip;},get fl(){return fl;},S,V,get img(){return img;},get orig(){return orig;},loadFile,undo,redo,undoCount:()=>undoStack.length};
 })();
 </script>
 </body>
